@@ -1,0 +1,14 @@
+{
+  "name": "mochila",
+  "description": "Mochila, a plugin for Claude Desktop: relay work between your own Claude accounts. 在自己的几个 Claude 账号之间接力。",
+  "owner": {
+    "name": "Mochila contributors"
+  },
+  "plugins": [
+    {
+      "name": "mochila",
+      "source": "./plugins/mochila",
+      "description": "See how much of each of your Claude accounts is used, and switch to another with the same conversation. 看每个账号用了多少额度，换到自己的另一个账号，接着同一段对话做。"
+    }
+  ]
+}
