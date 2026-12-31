@@ -10,13 +10,19 @@ See how much of each of your own Claude accounts is used, right above the prompt
 
 ## Install
 
-In the Code tab of Claude Desktop, click **+** next to the prompt box, then **Plugins**. Choose **Add marketplace**, enter `yangyuanau/mochila`, then choose **Add plugin**.
+Paste this into a local conversation in the Code tab of Claude Desktop:
 
-Or in a terminal, with Claude Code 2.1.292 or later:
+```text
+Install this for me: https://github.com/yangyuanau/mochila
+```
+
+Or run the command yourself in a terminal, with Claude Code 2.1.292 or later:
 
 ```bash
 claude plugin install mochila --marketplace yangyuanau/mochila
 ```
+
+Either way you install it once and have it in all your accounts on this Mac. Do not add it on the **Plugins** page of Claude Desktop: what you add there is [saved to one account](https://claude.com/docs/plugins/overview#find-the-plugin-in-each-app).
 
 You need macOS, Claude Desktop, and two or more Claude subscriptions of your own. Mochila was built and tested with macOS 27.3 and Claude Code 2.1.358.
 
@@ -84,6 +90,8 @@ When you install it, Claude Code may warn that it could not check the code, and 
 
 ## Update
 
+Paste the link again and ask for an update, or run this yourself:
+
 ```bash
 claude plugin update mochila@mochila
 ```
@@ -100,6 +108,23 @@ claude plugin marketplace remove mochila
 Then move `~/Applications/Mochila`, `~/.mochila`, and the files in `~/.claude/plugins/store` whose names start with `mochila_` to the Trash. Your conversations stay.
 
 Each account you added has a data folder of its own, such as `~/Library/Application Support/Claude-B`. Deleting it signs you out in that window, and its settings and records go with it.
+
+## Notes for agents
+
+For an agent that is asked to install Mochila from this link:
+
+- **Where it works:** only in Claude Desktop on a Mac, in local conversations of the Code tab.
+- **What to run:** the command under [Install](#install). There is nothing to clone or build, and running it again does no harm.
+- **If there is no `claude` command:** Claude Desktop comes with its own copy. In a conversation it started, the path is in `CLAUDE_CODE_EXECPATH`:
+
+  ```bash
+  "$CLAUDE_CODE_EXECPATH" plugin install mochila --marketplace yangyuanau/mochila
+  ```
+
+- **How to check:** `plugin list`, run with the same program, shows `mochila@mochila` as enabled.
+- **What to tell the person then:** a row appears above the prompt, and **Add this window as an account** is where they start. If they do not see it, they send `/reload-plugins`. The rest is under [Use](#use).
+- **What to point out:** a plugin is code that runs with the person's permissions. [What it can reach](#what-it-can-reach) and [Before you use it](#before-you-use-it) say what that means here.
+- **What only the person does:** adding accounts, signing in, and switching.
 
 ## Development
 

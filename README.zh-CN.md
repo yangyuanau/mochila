@@ -10,13 +10,19 @@
 
 ## 安装
 
-在 Claude 桌面版的 Code 标签页里，点输入框旁边的 **+**，再点 **Plugins**。选 **Add marketplace**，填 `yangyuanau/mochila`，然后点 **Add plugin**。
+在 Claude 桌面版的 Code 标签页里打开一段本机对话，把这句话贴进去：
 
-也可以用终端，需要 Claude Code 2.1.292 以上：
+```text
+帮我装一下这个：https://github.com/yangyuanau/mochila
+```
+
+也可以自己在终端里运行，需要 Claude Code 2.1.292 以上：
 
 ```bash
 claude plugin install mochila --marketplace yangyuanau/mochila
 ```
+
+两种办法都只用装一次，这台 Mac 上的每个账号里就都有了。不要在 Claude 桌面版的 **Plugins** 页面里添加，在那里加的插件[只存在当前那个账号上](https://claude.com/docs/plugins/overview#find-the-plugin-in-each-app)。
 
 需要 macOS、Claude 桌面版，和你自己的两个或更多 Claude 订阅账号。开发和测试用的是 macOS 27.3、Claude Code 2.1.358。
 
@@ -84,6 +90,8 @@ Claude 给每个账号各存一份对话列表。换号以后，Mochila 把别�
 
 ## 更新
 
+再贴一次链接，让 Claude 更新它，或者自己运行：
+
 ```bash
 claude plugin update mochila@mochila
 ```
@@ -100,6 +108,23 @@ claude plugin marketplace remove mochila
 然后把 `~/Applications/Mochila`、`~/.mochila`，和 `~/.claude/plugins/store` 里名字以 `mochila_` 开头的文件移到废纸篓。对话都还在。
 
 你添加的账号，数据各在一个文件夹里，例如 `~/Library/Application Support/Claude-B`。删掉它，等于在那个窗口里登出，那个窗口自己的设置和记录也会一起没有。
+
+## 给 agent 的说明
+
+有人贴来这个链接，让你装 Mochila 时：
+
+- **用在哪里：** 只能用在 Mac 上的 Claude 桌面版，Code 标签页里的本机对话。
+- **运行什么：** [安装](#安装)里的那条命令。不用克隆仓库，也不用构建，重复运行没有影响。
+- **没有 `claude` 命令时：** 桌面版自带一份。在它打开的对话里，路径写在 `CLAUDE_CODE_EXECPATH`：
+
+  ```bash
+  "$CLAUDE_CODE_EXECPATH" plugin install mochila --marketplace yangyuanau/mochila
+  ```
+
+- **怎么确认装好了：** 用同一个程序运行 `plugin list`，里面有 `mochila@mochila`，状态是 enabled。
+- **装好以后告诉用户：** 输入框上方会多出一行，点上面的“把这个窗口加为账号”就能开始。没看到的话，发送 `/reload-plugins`。后面的步骤见[怎么用](#怎么用)。
+- **提醒用户：** 插件是用他们的权限运行的代码。具体会做什么，见[它能碰到什么](#它能碰到什么)和[使用前要知道的事](#使用前要知道的事)。
+- **只能由用户自己做：** 添加账号、登录和换号。
 
 ## 开发
 
