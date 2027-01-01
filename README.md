@@ -6,7 +6,7 @@ See how much of each of your own Claude accounts is used, right above the prompt
 
 [简体中文](README.zh-CN.md)
 
-![The row above the prompt: the account in use, a second account, and a bubble with both limits of the one the pointer is on](docs/design/row-short-en.png)
+![A recording of a switch: Account A has used 98% of its week. A click on Switch next to Account B makes Claude quit and open again, and the same conversation goes on in Account B](docs/demo/Mochila-README.gif)
 
 ## Install
 
@@ -37,7 +37,7 @@ Mochila never switches by itself. You decide when, and to which account.
 
 ![The row in five states: most of the time, with the pointer on another account, close to a limit, with the table of accounts open, and just after a switch](docs/design/row-en.png)
 
-*The pictures are drawings of what the plugin shows. The addresses and figures are examples.*
+*This picture is a drawing of what the plugin shows. The addresses and figures are examples.*
 
 - The outer ring is the week, the inner one the five hours. Yellow starts at 70% used, red at 90%.
 - Below the name stands when the limit resets or, if it will not last that long at your pace, roughly when it runs out.
