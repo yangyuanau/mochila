@@ -6,21 +6,28 @@ import { toggleAccounts } from './editor'
 import { colorOf } from './kit'
 import type { Kit } from './kit'
 import type { View } from './state'
-import { LIMITS, percentAt, resetsAt } from './usage'
+import { LIMITS, percentAt, resetsAt, resetTime } from './usage'
 
 /**
  * Where things stand in the row, in cells: a bubble is placed by them. The block of the account in use is always this
- * large, so that nothing moves when its words change. The other accounts stand beside it in columns of two, each this
- * wide: its ring, then its percentage.
+ * large, so that nothing moves when its words change; only in a narrow window it is as wide as the row. The other accounts
+ * stand beside it in columns of two, each this wide: its ring, then its percentage.
  */
 export const BLOCK = { width: 32, height: 3 }
 export const CHIP = { width: 9, ring: 4.3 }
 export const SPACE = 1
-/** The button at the right end of the row, with ⋯. */
-const BUTTON = 17.6
+/**
+ * The end of the row: the place of the button, and ⋯. The button itself begins a little further on, at 18.2, less the
+ * part of a cell that the row has beyond its whole ones.
+ */
+const END = 18.8
+const BUTTON = 17.9
 
-/** Halfway down the row, for a bubble of two lines. */
+/** How high a bubble of two lines is, and where it begins to stand halfway down the row. */
+const BUBBLE = 2.3
 const MIDDLE = 0.35
+/** How wide the bubble in the block is, less than the block: beside the rings. */
+const RINGS = 7.4
 /** What is around the words of a bubble, and between its two limits. */
 const FRAME = 1.9
 const BETWEEN = 1.2
@@ -28,12 +35,23 @@ const BETWEEN = 1.2
 /** A ground that nobody sees. */
 const UNSEEN = '#80808001'
 
+/** How wide a letter is, where the font is as large as 1: a Chinese one is as wide as that. */
+const widthOfLetter = (letter: string) =>
+  letter > '\u2e7f' ? 1 : 'WM%'.includes(letter) ? 0.86 : ' :ijlrt1'.includes(letter) ? 0.37 : 0.56
 /**
- * About how wide a text is, in cells: the app does not tell. A cell has 8.82 pixels there. A Chinese letter is as wide as
- * the font is large, another a little more than half of that. For what a bubble says, this is five pixels short at most.
+ * About how wide a text is, in cells: the app does not tell. A cell has 8.82 pixels there. For all that a bubble can say,
+ * this is five pixels off at most.
  */
-const widthOf = (text: string, size: number) =>
-  ([...text].reduce((sum, letter) => sum + (letter > '\u2e7f' ? 1 : 0.53), 0) * size) / 8.82
+const widthOf = (text: string, size: number) => ([...text].reduce((sum, letter) => sum + widthOfLetter(letter), 0) * size) / 8.82
+
+/** Where the last column of so many others begins, when the first one begins there. */
+const lastOf = (first: number, count: number) => first + (Math.ceil(count / 2) - 1) * (CHIP.width + SPACE)
+/** Whether they have room in one line with the end of the row. */
+const hasRoom = (columns: number, first: number, count: number) => lastOf(first, count) + CHIP.width + SPACE + END <= columns
+
+/** Where the others begin beside the block. In a narrow window they have no room there, and stand below it. */
+const BESIDE = BLOCK.width + SPACE
+export const isOneLine = (columns: number, count: number) => hasRoom(columns, BESIDE, count)
 
 type Offsets = { left: number; top?: number; bottom?: number }
 type BoxSize = { width?: number; minWidth?: number; minHeight?: number }
@@ -44,29 +62,36 @@ type BoxSize = { width?: number; minWidth?: number; minHeight?: number }
  * can be pressed: that it hides as a whole, for half a button would look broken. Null when there is no room for it.
  */
 export function placeOf(columns: number, at: number, count: number, width: number): { offsets: Offsets; size?: BoxSize } | null {
-  const last = BLOCK.width + SPACE + (Math.ceil(count / 2) - 1) * (CHIP.width + SPACE)
-  // Beside the accounts, or from behind their rings on: over the percentages, which it says too.
-  const beside = last + CHIP.width + 0.3
-  const behind = last + CHIP.ring
-  const button = columns - BUTTON
+  const first = [BESIDE, 0].find(start => hasRoom(columns, start, count))
 
-  // The others have a line of their own there.
-  if (button < beside + 1) {
+  // Even below the block the others need more than one line.
+  if (first === undefined) {
     return null
   }
 
+  // Beside the accounts, or from behind their rings on: over the percentages, which it says too.
+  const last = lastOf(first, count)
+  const beside = last + CHIP.width + 0.3
+  const behind = last + CHIP.ring
+  const button = columns - BUTTON
+  // The line of a single account below the block is not as high as a bubble, which so stands on the foot of it.
+  const isLow = first === 0 && count === 1
+  const [edge, minHeight] = isLow ? [{ bottom: 0 }, BUBBLE] : [{ top: 0 }, BLOCK.height]
+
   if (beside + width <= button) {
-    return { offsets: { left: beside, ...(count === 1 ? { top: MIDDLE } : at % 2 === 0 ? { top: 0 } : { bottom: 0 }) } }
+    const own = isLow ? edge : count === 1 ? { top: MIDDLE } : at % 2 === 0 ? { top: 0 } : { bottom: 0 }
+
+    return { offsets: { left: beside, ...own } }
   }
 
   if (behind + width <= button) {
-    return { offsets: { left: behind, top: 0 }, size: { minHeight: BLOCK.height } }
+    return { offsets: { left: behind, ...edge }, size: { minHeight } }
   }
 
   // Over the button, on to the right edge.
   const left = [beside, behind].find(start => start + width <= columns)
 
-  return left === undefined ? null : { offsets: { left, top: 0 }, size: { minWidth: columns - left, minHeight: BLOCK.height } }
+  return left === undefined ? null : { offsets: { left, ...edge }, size: { minWidth: columns - left, minHeight } }
 }
 
 const groupOf = ({ id }: Account) => `account-${id}`
@@ -77,8 +102,11 @@ const groupOf = ({ id }: Account) => `account-${id}`
  */
 export const bringsOutBubble = (account: Account, backgroundColor = UNSEEN) => ({ scope: groupOf(account), backgroundColor })
 
-/** What a bubble says of an account, as Claude says it of its own usage: each limit, and below it when that resets. */
-function saidOf({ readings, words, now }: View, { id }: Account) {
+/**
+ * What a bubble says of an account, as Claude says it of its own usage: each limit, and below it when that resets. In
+ * short, for where that has no room, only the time stands there.
+ */
+function saidOf({ readings, words, now }: View, { id }: Account, isShort = false) {
   return LIMITS.flatMap(which => {
     const limit = readings[id]?.[which]
 
@@ -86,7 +114,7 @@ function saidOf({ readings, words, now }: View, { id }: Account) {
       return []
     }
 
-    const reset = resetsAt(limit, now, words)
+    const reset = (isShort ? resetTime : resetsAt)(limit, now, words)
 
     return [{ limit: `${words.limits[which]}${words.colon}`, percent: percentAt(limit, now), reset: `${reset.charAt(0).toUpperCase()}${reset.slice(1)}` }]
   })
@@ -115,7 +143,7 @@ function frameOf({ Box, Text, quiet }: Kit, { words }: View, said: ReturnType<ty
       {said.length === 0
         ? quiet(words.noReading)
         : said.map(({ limit, percent, reset }) => (
-            <Box flexDirection="column">
+            <Box flexDirection="column" minWidth={0}>
               <Text size="footnote" wrap="truncate">
                 {limit}
                 <Text color={colorOf(percent)}>{`${percent}%`}</Text>
@@ -148,24 +176,29 @@ function pressable($: EngineInterface, { Button }: Kit, { words }: View, account
  * The bubble of the account in use lies in its block, beside the rings and over all that is said there. The button around
  * it is as large as the block, which so lights up as a whole.
  */
-export function bubbleInBlock($: EngineInterface, kit: Kit, view: View, account: Account) {
+export function bubbleInBlock($: EngineInterface, kit: Kit, view: View, account: Account, size: typeof BLOCK) {
   const { Box } = kit
-  const frame = frameOf(kit, view, saidOf(view, account), { width: 24.6, minHeight: 2.3 })
-  const block = <Box {...BLOCK} alignItems="center" justifyContent="flex-end" paddingRight={0.9}>{frame}</Box>
+  const width = size.width - RINGS
+  const whole = saidOf(view, account)
+  // With a little to spare: a word that was cut would say nothing.
+  const said = widthOfBubble(view, whole) <= width - 0.3 ? whole : saidOf(view, account, true)
+  const frame = frameOf(kit, view, said, { width, minHeight: BUBBLE })
+  const block = <Box {...size} alignItems="center" justifyContent="flex-end" paddingRight={0.9}>{frame}</Box>
 
   return broughtOut(kit, account, { left: 0, top: 0 }, pressable($, kit, view, account, block))
 }
 
 /** The bubble of another account, the first of so many being 0. Null when there is no room for it. */
 export function bubbleBeside($: EngineInterface, kit: Kit, view: View, account: Account, at: number, count: number) {
-  const said = saidOf(view, account)
-  const place = placeOf(kit.columns, at, count, widthOfBubble(view, said))
+  for (const said of [saidOf(view, account), saidOf(view, account, true)]) {
+    const place = placeOf(kit.columns, at, count, widthOfBubble(view, said))
 
-  if (!place) {
-    return null
+    if (place) {
+      const frame = frameOf(kit, view, said, place.size ?? {})
+
+      return broughtOut(kit, account, place.offsets, place.size ? pressable($, kit, view, account, frame) : frame)
+    }
   }
 
-  const frame = frameOf(kit, view, said, place.size ?? {})
-
-  return broughtOut(kit, account, place.offsets, place.size ? pressable($, kit, view, account, frame) : frame)
+  return null
 }

@@ -1,7 +1,7 @@
 {
   "name": "mochila",
   "displayName": "Mochila",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "See how much of each of your Claude accounts is used, and switch to another with the same conversation. 看每个账号用了多少额度，换到自己的另一个账号，接着同一段对话做。",
   "author": {
     "name": "Mochila contributors"

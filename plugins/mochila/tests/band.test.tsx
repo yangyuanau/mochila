@@ -48,6 +48,27 @@ const onlyIn = (node: Drawn): Drawn => {
 /** What holds the element with this key. */
 const holderOf = (drawn: Parameters<typeof elementsIn>[0], key: string): Drawn =>
   [...elementsIn(drawn)].find(({ children = [] }) => children.some(child => typeof child !== 'string' && child.props?.key === key)) ?? { type: 'none' }
+/** The boxes around the element with this key, from the outside in. */
+function around(node: Drawn, key: string): Drawn[] | null {
+  for (const child of node.children ?? []) {
+    const inside = typeof child === 'string' ? null : child.props?.key === key ? [] : around(child, key)
+
+    if (inside) {
+      return [node, ...inside]
+    }
+  }
+
+  return null
+}
+/** The innermost box that holds both the block of the account in use and the end of the row. */
+function sharedIn(drawn: Parameters<typeof elementsIn>[0]): Drawn {
+  const [block = [], end = []] = ['account-a', 'more'].map(key => around(drawn as Drawn, key) ?? [])
+
+  return block.filter((box, at) => box === end[at]).at(-1) ?? { type: 'none' }
+}
+const isInOneLine = (drawn: Parameters<typeof elementsIn>[0]) => sharedIn(drawn).props?.flexDirection !== 'column'
+/** The line of the other accounts and the button, where the block has one of its own. */
+const secondLineIn = (drawn: Parameters<typeof elementsIn>[0]) => (sharedIn(drawn).children?.[1] ?? { type: 'none' }) as Drawn
 /** The block of the account in use, and what else belongs to it. */
 const placeIn = (drawn: Parameters<typeof elementsIn>[0]) => holderOf(drawn, 'account-a')
 const chipIn = (drawn: Parameters<typeof keyed>[0], id: string) => keyed(drawn, `account-${id}`).children?.[0] as Drawn
@@ -179,57 +200,84 @@ test('a pointer on the account in use shows the same in its own block, beside it
   expect(await ui.find({ key: 'row-b' })).toBeTruthy()
 })
 
-/** Where a bubble can end up, depending on how wide the window is. The widest one has room nowhere but over the button. */
-const EVERY = ['beside', 'over the button', 'over the percentage']
-/** What the other accounts can have used, and how wide the app then draws their bubble, in pixels: measured in its font. */
+/** The narrowest row that is tried, in cells. The one on the screenshot of 2027-01-01 had 45. */
+const NARROWEST = 24
+/** What an account can have used, and how wide the app then draws its bubble, in full and in short, in pixels: measured in its font. */
 const AROUND = 2 * 8.2
 const BETWEEN = 10.4
 const BUBBLES = {
   en: [
-    { reading: week(98), width: 89.7 + AROUND, ways: EVERY },
-    { reading: week(98, { fiveHour: limit(61, 1.5) }), width: 88.9 + BETWEEN + 89.7 + AROUND, ways: EVERY },
+    { reading: week(98), width: 89.7 + AROUND, short: 78.9 + AROUND },
+    { reading: week(98, { fiveHour: limit(61, 1.5) }), width: 88.9 + BETWEEN + 89.7 + AROUND, short: 75.9 + BETWEEN + 78.9 + AROUND },
     // A Wednesday is wider than other days, and long times are longer.
-    { reading: { ...week(98), week: limit(98, 155) }, width: 100.3 + AROUND, ways: EVERY },
-    { reading: { fiveHour: limit(100, 9.5), week: limit(100, 121.5), at: NOW }, width: 118.7 + BETWEEN + 117.2 + AROUND, ways: ['over the button'] },
+    // As wide as it gets beside the account where the window is as wide as usual.
+    {
+      reading: { ...week(98, { fiveHour: limit(61, 1.5) }), week: limit(98, 74) },
+      width: 88.9 + BETWEEN + 93.8 + AROUND,
+      short: 75.9 + BETWEEN + 78.9 + AROUND,
+    },
+    {
+      reading: { ...week(98, { fiveHour: limit(61, 1.5) }), week: limit(98, 155) },
+      width: 88.9 + BETWEEN + 100.3 + AROUND,
+      short: 75.9 + BETWEEN + 78.9 + AROUND,
+    },
+    {
+      reading: { fiveHour: limit(100, 9.5), week: limit(100, 121.5), at: NOW },
+      width: 118.7 + BETWEEN + 117.2 + AROUND,
+      short: 83.7 + BETWEEN + 84.1 + AROUND,
+    },
   ],
   zh: [
-    { reading: week(98, { fiveHour: limit(61, 1.5) }), width: 76.8 + BETWEEN + 84.9 + AROUND, ways: EVERY },
-    { reading: { fiveHour: limit(100, 9.5), week: limit(100, 121.5), at: NOW }, width: 88 + BETWEEN + 85.6 + AROUND, ways: EVERY },
+    { reading: week(98, { fiveHour: limit(61, 1.5) }), width: 76.8 + BETWEEN + 84.9 + AROUND, short: 76.8 + BETWEEN + 67.2 + AROUND },
+    {
+      reading: { fiveHour: limit(100, 9.5), week: limit(100, 121.5), at: NOW },
+      width: 88 + BETWEEN + 85.6 + AROUND,
+      short: 84.6 + BETWEEN + 72.4 + AROUND,
+    },
   ],
 }
 
 for (const [language, kinds] of Object.entries(BUBBLES)) {
-  for (const [kind, { reading, width, ways }] of kinds.entries()) {
+  for (const [kind, { reading, width: whole, short }] of kinds.entries()) {
     test(`however wide the window is, a bubble never lies on a ring or on half of anything: ${language} ${kind + 1}`, async ($, on) => {
       const more = ['c', 'd', 'e'].map(id => ({ ...THIRD, id, letter: id.toUpperCase(), folder: `/x/Claude-${id}` }))
       const world = fakeDesktop(on, { stored: { language, readings: Object.fromEntries(['a', 'b', 'c', 'd', 'e'].map(id => [id, reading])) } })
       await $.session.start(START)
       const seen = new Set<string>()
+      /** How wide a bubble is that says this: whether it says "resets", or only when. */
+      const widthOf = (children: Drawn['children']) => (/resets|重置/i.test(textsIn({ type: 'Box', children }).join()) ? whole : short)
 
       for (const others of [1, 2, 4]) {
         world.files['/me/.mochila/accounts.json'] = JSON.stringify([ME, WORK, ...more].slice(0, others + 1))
         await world.clock.advance(60_000)
-        // Where the last column of the others begins, in pixels. Its rings end 34 later, its percentages go from 42 to 75.
-        const last = 282.2 + 8 + (others > 2 ? 79.4 + 8 : 0)
         const ui = await $.ui.mount({ ...ROW, requestId: `${others}` })
 
-        for (let columns = 58; columns <= FULL; columns += 1) {
+        for (let columns = NARROWEST; columns <= FULL; columns += 1) {
           await ui.redraw(wide(columns).props)
           const drawn = await ui.drawn()
+          const isOneLine = isInOneLine(drawn)
+          // Where the last column of the others begins, in pixels. Its rings end 34 later, its percentages go from 42 to 75.
+          const last = (isOneLine ? 282.2 + 8 : 0) + (others > 2 ? 79.4 + 8 : 0)
           const bubbles = hiddenIn(drawn).filter(({ hover }) => hover?.scope !== 'account-a')
-          const button = columns * 8.82 - 155
+          // Where the button begins: measured on two screenshots, away from its round corners.
+          const button = columns * 8.82 - 160.6
+          // They have one wherever they stand in one line with the button: in more than one, it would not find them.
+          expect(bubbles.length).toBe(last + 79.4 + 8 + 165.8 < columns * 8.82 ? others : 0)
+
+          // That of the account in use is as wide as its block has room, and what it says stays in it.
+          const own = bubbleOf(drawn, 'a')
+          expect(columns < 30 || Number(frameIn(own).width) * 8.82 > widthOf(own.children)).toBe(true)
 
           for (const [at, { props, children = [] }] of bubbles.entries()) {
-            // Else the others have a line of their own, and no bubble would find them.
-            expect(last + 79.4 + 8 + 4.5).toBeLessThan(button + 0.5)
+            const width = widthOf(children)
             const frame = frameIn({ type: 'Box', children })
             const isPressed = children.some(child => typeof child !== 'string' && child.type === 'Button')
             const left = Number(props?.left) * 8.82
             const isBeside = left > last + 79.4
             expect(isBeside || (left > last + 34 && left < last + 42)).toBe(true)
 
-            // The label of the button begins eleven pixels in it.
-            const isFree = left + width < button + 5
+            // It may touch the edge of the button, which is round: the app says only how many whole cells the row has.
+            const isFree = left + width < button + 3
             // The percentages it hides only where it has to. Chinese is taken to be some pixels wider than it is.
             expect(isBeside || last + 82 + width > (isFree ? button : columns * 8.82) - 15).toBe(true)
             // Without room before the button it goes on to the right edge, and is that button.
@@ -238,17 +286,15 @@ for (const [language, kinds] of Object.entries(BUBBLES)) {
             expect(isPressed).toBe(!isBeside || frame.minWidth !== undefined)
 
             // Beside the accounts it is as high as the one it belongs to. What it covers it hides from top to bottom.
-            const small = others === 1 ? [0.35, undefined, undefined] : at % 2 === 0 ? [0, undefined, undefined] : [undefined, 0, undefined]
-            expect([props?.top, props?.bottom, frame.minHeight]).toEqual(isPressed ? [0, undefined, 3] : small)
+            const isLow = !isOneLine && others === 1
+            const small = isLow ? [undefined, 0, undefined] : others === 1 ? [0.35, undefined, undefined] : at % 2 === 0 ? [0, undefined, undefined] : [undefined, 0, undefined]
+            expect([props?.top, props?.bottom, frame.minHeight]).toEqual(!isPressed ? small : isLow ? [undefined, 0, 2.3] : [0, undefined, 3])
             seen.add(frame.minWidth !== undefined ? 'over the button' : isBeside ? 'beside' : 'over the percentage')
           }
-
-          expect([0, others]).toContain(bubbles.length)
-          expect(columns < FULL || bubbles.length > 0).toBe(true)
         }
       }
 
-      expect([...seen].sort()).toEqual(ways)
+      expect([...seen].sort()).toEqual(['beside', 'over the button', 'over the percentage'])
     })
   }
 }
@@ -257,12 +303,31 @@ test('with one other account a window of the usual width has room for its bubble
   const world = fakeDesktop(on, { languages: ['en-AU'] })
   await $.session.start(START)
 
-  for (const [at, { reading }] of BUBBLES.en.slice(0, 2).entries()) {
+  for (const [at, { reading }] of BUBBLES.en.slice(0, 3).entries()) {
     world.stored.readings = { b: reading }
     await world.clock.advance(60_000)
     const { props } = bubbleOf(await (await $.ui.mount({ ...wide(FULL), requestId: `${at}` })).drawn(), 'b')
     expect([props?.left, props?.right, props?.top]).toEqual([42.3, undefined, 0.35])
   }
+})
+
+test('a bubble without room for all of its words says only when a limit resets', async ($, on) => {
+  const { reading } = BUBBLES.en.at(-1)!
+  fakeDesktop(on, { languages: ['en-AU'], stored: { readings: { a: reading, b: reading } } })
+  await $.session.start(START)
+  const ui = await $.ui.mount(wide(FULL))
+  const says = async (id: string) => textsIn({ type: 'Box', children: bubbleOf(await ui.drawn(), id).children })
+  const whole = ['5-hour: 100%', 'Resets Thu 12:30 AM', 'Weekly: 100%', 'Resets Mon 4:30 PM']
+  const short = ['5-hour: 100%', 'Thu 12:30 AM', 'Weekly: 100%', 'Mon 4:30 PM']
+  expect([await says('a'), await says('b')]).toEqual([short, whole])
+  // In a narrow window the block is as wide as the row.
+  await ui.redraw(wide(45).props)
+  expect([await says('a'), await says('b')]).toEqual([whole, whole])
+  await ui.redraw(wide(32).props)
+  expect([await says('a'), await says('b')]).toEqual([short, short])
+  // Where there is not even room for that, the words end in the bubble, not beyond it.
+  const frame = [...elementsIn(bubbleOf(await ui.drawn(), 'a'))].find(({ props }) => props?.borderStyle)
+  expect((frame?.children as Drawn[]).map(({ props }) => props?.minWidth)).toEqual([0, 0])
 })
 
 test('a bubble that covers what can be pressed does the same, and lights up as a whole', async ($, on) => {
@@ -299,14 +364,77 @@ test('the other accounts stand in columns of two, as high as the block', async (
   expect(hiddenIn(terminal)).toEqual([])
 })
 
-test('the button stands beside the block, also where the other accounts have a line of their own', async ($, on) => {
-  fakeDesktop(on)
+test('however narrow the window is, nothing in the row lies on anything else', async ($, on) => {
+  const more = ['c', 'd', 'e', 'f'].map(id => ({ ...THIRD, id, letter: id.toUpperCase(), folder: `/x/Claude-${id}` }))
+  const world = fakeDesktop(on)
   await $.session.start(START)
-  // It is as high as the block, and both begin at the top.
-  const drawn = await (await $.ui.mount(wide(55))).drawn()
-  const end = holderOf(drawn, 'more')
-  expect(end.props?.minHeight).toBe(frameIn(keyed(drawn, 'account-a')).height)
-  expect([...elementsIn(drawn)].find(({ children = [] }) => children.includes(end))?.props?.alignItems).toBe('flex-start')
+  const narrowest: number[] = []
+
+  for (const others of [0, 1, 2, 3, 5]) {
+    world.files['/me/.mochila/accounts.json'] = JSON.stringify([ME, WORK, ...more].slice(0, others + 1))
+    await world.clock.advance(60_000)
+    const ui = await $.ui.mount({ ...ROW, requestId: `${others}` })
+    const chips = Math.ceil(others / 2) * (79.4 + 8)
+    const inOneLine: number[] = []
+
+    for (let columns = NARROWEST; columns <= FULL; columns += 1) {
+      await ui.redraw(wide(columns).props)
+      const drawn = await ui.drawn()
+      const block = frameIn(keyed(drawn, 'account-a'))
+      const end = holderOf(drawn, 'more')
+      expect(end.props?.flexShrink).toBe(0)
+
+      if (isInOneLine(drawn)) {
+        // The block, the others, and the end of the row: measured on the screenshot of 2027-01-01.
+        expect(282.2 + 8 + chips + 165.8).toBeLessThan(columns * 8.82)
+        expect([block.width, end.props?.minHeight]).toEqual([32, 3])
+        inOneLine.push(columns)
+        continue
+      }
+
+      // The block is as wide as the row. What has no room in the line below it goes on in another one.
+      expect([block.width, block.height]).toEqual([columns, 3])
+      const line = secondLineIn(drawn)
+      expect([line.props?.flexWrap, line.props?.justifyContent]).toEqual(['wrap', 'flex-end'])
+      expect(line.children).toContain(end)
+      // A bubble is placed in a line that the others share with the button.
+      expect(hiddenIn(line).length === 0 || chips + 165.8 < columns * 8.82).toBe(true)
+    }
+
+    // From some width on it is always one line.
+    expect(inOneLine).toEqual(Array.from({ length: FULL - inOneLine[0]! + 1 }, (_, at) => inOneLine[0]! + at))
+    narrowest.push(inOneLine[0]!)
+  }
+
+  expect(narrowest).toEqual([52, 62, 62, 72, 82])
+})
+
+test('in a narrow window a bubble below the block has room there, and that of the block is as wide as the block', async ($, on) => {
+  const world = fakeDesktop(on, { accounts: [ME, WORK], stored: { readings: { a: week(55), b: week(98, { fiveHour: limit(61, 1.5) }) } } })
+  await $.session.start(START)
+  const ui = await $.ui.mount(wide(45))
+  const drawn = await ui.drawn()
+  expect(textsIn(drawn)).toEqual(['me@example.com', '本周额度周五 17:00 重置', '55%', '98%', '换账号', '⋯'])
+
+  // A bubble of two lines is 46 pixels high. It begins at the foot of its line, and must not reach the block.
+  const line = secondLineIn(drawn)
+  const gap = { xs: 8, sm: 12, md: 16 }[String(sharedIn(drawn).props?.gap)]
+  expect(Number(line.props?.minHeight) * 20 + Number(gap)).toBeGreaterThan(46)
+  expect(line.children).toContain(bubbleOf(drawn, 'b'))
+
+  const own = onlyIn(onlyIn(bubbleOf(drawn, 'a')))
+  expect([own.props?.width, own.props?.height]).toEqual([45, 3])
+  // It begins where it does in a wide window, beside the rings.
+  expect(Math.abs(45 - Number(onlyIn(own).props?.width) - (32 - 24.6))).toBeLessThan(0.01)
+
+  // Two of the others are as high as the block, and the bubble of each has room beside them.
+  world.files['/me/.mochila/accounts.json'] = JSON.stringify([ME, WORK, THIRD])
+  await world.clock.advance(60_000)
+  expect(secondLineIn(await ui.drawn()).props?.minHeight).toBe(3)
+
+  // While a window is being dragged smaller the app keeps the old drawing: the button then goes below, not over the block.
+  await ui.redraw(wide(FULL).props)
+  expect(sharedIn(await ui.drawn()).props?.flexWrap).toBe('wrap')
 })
 
 test('of a limit that has been reset, or has never told when it will be, the bubble says no more than that', async ($, on) => {
@@ -378,6 +506,16 @@ test('a phone shows the figures, but cannot make the Mac change accounts', async
   await ui.press({ key: 'account-b' })
   expect(await ui.find({ key: 'row-b' })).toBeTruthy()
   expect(await ui.find({ key: 'switch-b' })).toBeFalsy()
+})
+
+test('on a phone and in a terminal the button stays beside the block, however narrow they are', async ($, on) => {
+  fakeDesktop(on)
+  await $.session.start(START)
+
+  for (const surface of ['mobile', 'terminal'] as const) {
+    const drawn = await (await $.ui.mount({ ...wide(40), surface, requestId: surface })).drawn()
+    expect([isInOneLine(drawn), sharedIn(drawn).props?.flexWrap]).toEqual([true, undefined])
+  }
 })
 
 test('a terminal draws no pictures, so the letters stand there', async ($, on) => {

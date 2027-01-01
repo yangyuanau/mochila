@@ -3,7 +3,7 @@ import type { On, RenderChildren } from 'claude-code'
 import type { Account } from '../types'
 import { FILE, titleOf } from './accounts'
 import { stopBringing } from './bring'
-import { BLOCK, bringsOutBubble, bubbleBeside, bubbleInBlock, CHIP, SPACE } from './bubble'
+import { BLOCK, bringsOutBubble, bubbleBeside, bubbleInBlock, CHIP, isOneLine, SPACE } from './bubble'
 import { addWindow, startAdding, toggleAccounts, toggleMore } from './editor'
 import { HIGHLIGHT, kitOf } from './kit'
 import { panelOf } from './panels'
@@ -16,8 +16,10 @@ const NEAR = 90
 /** The way to another account is at least this wide, in cells, also while words stand there. */
 const WAY = 14
 /** The block of the account in use, in cells. Without a padding of its own the app gives a wide one to what has a frame. */
-const ON_MAC = { ...BLOCK, gap: 0.5, paddingY: 0.1, paddingLeft: 0.35, paddingRight: 1 }
+const ON_MAC = { gap: 0.5, paddingY: 0.1, paddingLeft: 0.35, paddingRight: 1 }
 const ELSEWHERE = { gap: 'xs', paddingRight: 'sm' } as const
+/** How high the line below the block is for a single account: with the gap above it, a bubble has room. */
+const LOW = 2
 
 /** Draws the row above the prompt: the accounts with what they have used, and below them what is open or being told. */
 export function drawBand(on: On): void {
@@ -51,6 +53,8 @@ export function drawBand(on: On): void {
     }
 
     const others = accounts.filter(({ id }) => id !== me.id)
+    const isNarrow = isOnMac && !isOneLine(kit.columns, others.length)
+    const size = isNarrow ? { ...BLOCK, width: kit.columns } : BLOCK
     const used = usedOf(readings[me.id], now, true)
     // What stops this account first; when all of it lasts until its reset, what it has used most.
     const end = firstToEnd(used)
@@ -72,7 +76,7 @@ export function drawBand(on: On): void {
         onPress={() => toggleAccounts($)}
       >
         <Box
-          {...(isOnMac ? ON_MAC : ELSEWHERE)}
+          {...(isOnMac ? { ...size, ...ON_MAC } : ELSEWHERE)}
           alignItems="center"
           borderStyle="round"
           borderColor="promptBorder"
@@ -145,40 +149,58 @@ export function drawBand(on: On): void {
         </Box>
       ) : null
 
+    const room = { flexGrow: 1, flexShrink: 1, minWidth: 0 }
+    const columnGap = isOnMac ? SPACE : 'xs'
+
+    const inUse = (
+      <Box flexShrink={0}>
+        {block}
+        {isOnMac ? bubbleInBlock($, kit, seen, me, size) : null}
+      </Box>
+    )
+    const beside =
+      others.length > 0 ? (
+        <Box columnGap={columnGap} rowGap="xs" flexWrap="wrap">
+          {chips.map(column => <Box flexDirection="column">{column.map(chipOf)}</Box>)}
+        </Box>
+      ) : null
+    const buttons = isMoving ? null : (
+      <Box flexShrink={0} minHeight={isNarrow ? undefined : BLOCK.height} alignItems="center" gap="xs">
+        {way ? <Box minWidth={WAY} justifyContent="flex-end">{way}</Box> : null}
+        <Button key="more" label={words.more} plain onPress={() => toggleMore($)}>
+          {'⋯'}
+        </Button>
+      </Box>
+    )
+    /** They come last in their line, to be drawn over what is before them. */
+    const bubbles = isOnMac ? others.map((account, at) => bubbleBeside($, kit, seen, account, at, others.length)) : null
+
+    const row = isNarrow ? (
+      <Box flexDirection="column" gap="sm">
+        {inUse}
+        {beside || buttons ? (
+          <Box minHeight={others.length > 1 ? BLOCK.height : LOW} alignItems="center" justifyContent="flex-end" gap="xs" flexWrap="wrap">
+            <Box {...room}>{beside}</Box>
+            {buttons}
+            {bubbles}
+          </Box>
+        ) : null}
+      </Box>
+    ) : (
+      // While a window is being dragged smaller, this stays the drawing: what has no room then goes below the block.
+      <Box gap="xs" alignItems="flex-start" flexWrap={isOnMac ? 'wrap' : undefined}>
+        <Box {...room} columnGap={columnGap} rowGap="xs" alignItems="center" flexWrap="wrap">
+          {inUse}
+          {beside}
+        </Box>
+        {buttons}
+        {bubbles}
+      </Box>
+    )
+
     return (
       <Box flexDirection="column" gap="sm">
-        {/* In a narrow window the others have a line of their own: the button stays beside the block. */}
-        <Box gap="xs" alignItems="flex-start">
-          <Box
-            flexGrow={1}
-            flexShrink={1}
-            minWidth={0}
-            columnGap={isOnMac ? SPACE : 'xs'}
-            rowGap="xs"
-            alignItems="center"
-            flexWrap="wrap"
-          >
-            <Box flexShrink={0}>
-              {block}
-              {isOnMac ? bubbleInBlock($, kit, seen, me) : null}
-            </Box>
-            {others.length > 0 ? (
-              <Box columnGap={isOnMac ? SPACE : 'xs'} rowGap="xs" flexWrap="wrap">
-                {chips.map(column => <Box flexDirection="column">{column.map(chipOf)}</Box>)}
-              </Box>
-            ) : null}
-          </Box>
-          {isMoving ? null : (
-            <Box flexShrink={0} minHeight={BLOCK.height} alignItems="center" gap="xs">
-              {way ? <Box minWidth={WAY} justifyContent="flex-end">{way}</Box> : null}
-              <Button key="more" label={words.more} plain onPress={() => toggleMore($)}>
-                {'⋯'}
-              </Button>
-            </Box>
-          )}
-          {/* Last, to be drawn over what is before them. */}
-          {isOnMac ? others.map((account, at) => bubbleBeside($, kit, seen, account, at, others.length)) : null}
-        </Box>
+        {row}
         {trouble}
         {leftover}
         {progress}
